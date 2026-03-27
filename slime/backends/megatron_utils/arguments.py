@@ -98,6 +98,10 @@ def megatron_parse_args(extra_args_provider, skip_hf_validate=False):
 
     if args.hf_checkpoint and not skip_hf_validate:
         hf_config = AutoConfig.from_pretrained(args.hf_checkpoint, trust_remote_code=True)
+        text_config = hf_config.text_config if hasattr(hf_config, "text_config") else hf_config
+        rope = getattr(text_config, "rope_parameters", None) or getattr(text_config, "rope_scaling", None) or {}
+        if isinstance(rope, dict) and "rope_theta" in rope:
+            text_config.rope_theta = rope["rope_theta"] 
         _hf_validate_args(args, hf_config)
 
     args.rank = 0
