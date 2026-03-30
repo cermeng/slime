@@ -203,6 +203,14 @@ class Attention(HuggingfaceAttention):
         )
         return hidden_states
 
+def _is_linear_attention_layer(text_config, global_layer_id):
+    if hasattr(text_config, "layers_block_type"):
+        return text_config.layers_block_type[global_layer_id] == "linear_attention"
+    if hasattr(text_config, "full_attention_interval"):
+        return (global_layer_id + 1) % text_config.full_attention_interval != 0
+    if hasattr(text_config, "layer_types"):
+        return text_config.layer_types[global_layer_id] == "linear_attention"
+    raise AttributeError("Cannot determine attention type for this config")
 
 def get_qwen3_5_spec(args, config, vp_stage):
     # always use the moe path for MoE models
@@ -222,12 +230,18 @@ def get_qwen3_5_spec(args, config, vp_stage):
     # Slice the layer specs to only include the layers that are built in this pipeline stage.
     num_layers_to_build = get_num_layers_to_build(config, vp_stage=vp_stage)
     offset = get_transformer_layer_offset(config, vp_stage=vp_stage)
+    
+    from sglang.srt.utils.hf_transformers_utils import get_config, get_hf_text_config
 
-    hf_config = _load_hf_config(args.hf_checkpoint)
-    text_config = _get_text_config(hf_config)
+    hf_config = get_config(
+        args.hf_checkpoint,
+        trust_remote_code=True,
+    )
+    text_config = get_hf_text_config(hf_config)
 
     for layer_id in range(num_layers_to_build):
-        if text_config.layer_types[layer_id + offset] == "linear_attention":
+        global_layer_id = layer_id + offset
+        if _is_linear_attention_layer(text_config, global_layer_id):
             layer_specs = copy.deepcopy(transformer_layer_spec.layer_specs[layer_id])
             layer_specs.submodules.self_attention = ModuleSpec(
                 module=Attention,
